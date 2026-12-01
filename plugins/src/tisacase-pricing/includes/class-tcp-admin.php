@@ -12,15 +12,16 @@ if ( ! class_exists( 'TCP_Admin' ) ) {
 
 	final class TCP_Admin {
 
-		const TABS = array( 'rules', 'bulk', 'coupons', 'runs', 'settings' );
+		const TABS = array( 'rules', 'bulk', 'campaigns', 'coupons', 'runs', 'settings' );
 
 		public static function tabs() {
 			return array(
-				'rules'    => 'قوانین داینامیک',
-				'bulk'     => 'تغییر گروهی قیمت',
-				'coupons'  => 'کد تخفیف',
-				'runs'     => 'گزارش و بازگردانی',
-				'settings' => 'تنظیمات',
+				'rules'     => 'قوانین داینامیک',
+				'bulk'      => 'تغییر گروهی قیمت',
+				'campaigns' => 'مدیریت کمپین‌ها',
+				'coupons'   => 'کد تخفیف',
+				'runs'      => 'گزارش و بازگردانی',
+				'settings'  => 'تنظیمات',
 			);
 		}
 
@@ -158,8 +159,8 @@ if ( ! class_exists( 'TCP_Admin' ) ) {
 			$tab  = self::current_tab();
 			$deps = wp_style_is( 'tisacase-ui', 'registered' ) ? array( 'tisacase-ui' ) : array();
 
-			// تب‌های «تغییر گروهی قیمت» و «کد تخفیف» فیلد دسته‌بندی/محصول دارند.
-			if ( 'bulk' === $tab || 'coupons' === $tab ) {
+			// تب‌های «تغییر گروهی قیمت»، «مدیریت کمپین‌ها» و «کد تخفیف» فیلد دسته‌بندی/محصول دارند.
+			if ( 'bulk' === $tab || 'campaigns' === $tab || 'coupons' === $tab ) {
 				$select2_style = self::enhanced_select_assets();
 				if ( $select2_style ) {
 					$deps[] = $select2_style;
@@ -199,6 +200,22 @@ if ( ! class_exists( 'TCP_Admin' ) ) {
 			if ( 'coupons' === $tab ) {
 				wp_enqueue_script( 'tcp-coupons', TCP_URL . 'assets/coupons.js', array( 'jquery', 'tcp-jalali' ), self::asset_ver( 'assets/coupons.js' ), true );
 				wp_localize_script( 'tcp-coupons', 'TCP_COUPONS', array( 'currency' => function_exists( 'get_woocommerce_currency_symbol' ) ? get_woocommerce_currency_symbol() : '' ) );
+				return;
+			}
+
+			if ( 'campaigns' === $tab ) {
+				wp_enqueue_script( 'tcp-campaigns', TCP_URL . 'assets/campaigns.js', array( 'jquery' ), self::asset_ver( 'assets/campaigns.js' ), true );
+				wp_localize_script(
+					'tcp-campaigns',
+					'TCP_CAMPAIGNS',
+					array(
+						'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
+						'nonce'         => wp_create_nonce( TCP_Settings::NONCE ),
+						'previewAction' => TCP_Settings::AJAX_CAMPAIGN_PREVIEW,
+						'runAction'     => TCP_Settings::AJAX_CAMPAIGN_RUN,
+						'currency'      => function_exists( 'get_woocommerce_currency_symbol' ) ? get_woocommerce_currency_symbol() : '',
+					)
+				);
 				return;
 			}
 
