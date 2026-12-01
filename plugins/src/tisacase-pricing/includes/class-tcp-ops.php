@@ -1035,7 +1035,7 @@ if ( ! class_exists( 'TCP_Ops' ) ) {
 				return $replay;
 			}
 
-			if ( '' === $current ) {
+			if ( '' === $current && ! in_array( $op, array( 'wholesale_set', 'wholesale_from_retail_percent' ), true ) ) {
 				return array( 'status' => 'skip', 'message' => '#' . $id . ' قیمت عمده ندارد.', 'entry' => null );
 			}
 			try {
@@ -1809,7 +1809,7 @@ if ( ! class_exists( 'TCP_Ops' ) ) {
 
 			if ( self::is_wholesale_op( $op ) ) {
 				$current = self::wholesale_price_raw( $p->get_id() );
-				if ( '' === $current ) {
+				if ( '' === $current && ! in_array( $op, array( 'wholesale_set', 'wholesale_from_retail_percent' ), true ) ) {
 					$row['state'] = 'skip';
 					$row['note']  = 'قیمت عمده ندارد.';
 					return $row;
