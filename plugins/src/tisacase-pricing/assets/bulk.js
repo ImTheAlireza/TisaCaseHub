@@ -244,7 +244,7 @@
 			return opMeta(currentOp()).group === 'sale';
 		}
 		function selectionBucket() {
-			return isWholesaleOp() ? 'wholesale' : 'retail';
+			return 'retail';
 		}
 		function valueKind() {
 			return opMeta(currentOp()).kind; // percent | amount | set | none
@@ -504,7 +504,7 @@
 				term: term,
 				page: page,
 				filters: JSON.stringify(filters),
-				wholesale_only: (isWholesaleOp() || filters.only_wholesale) ? '1' : '0'
+				wholesale_only: filters.only_wholesale ? '1' : '0'
 			}, null, 'json');
 
 			nameSearchXhr.done(function (r) {
@@ -601,7 +601,7 @@
 				term: term,
 				page: page,
 				filters: JSON.stringify(filters),
-				wholesale_only: (isWholesaleOp() || filters.only_wholesale) ? '1' : '0'
+				wholesale_only: filters.only_wholesale ? '1' : '0'
 			}, null, 'json');
 
 			skuSearchXhr.done(function (r) {
