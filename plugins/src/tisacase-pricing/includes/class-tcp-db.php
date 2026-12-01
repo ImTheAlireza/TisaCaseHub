@@ -790,6 +790,9 @@ if ( ! class_exists( 'TCP_DB' ) ) {
 			// oid برای محصول ساده همان والد است و برای متغیر، وریشن است؛ متا همیشه از خود شیء خوانده می‌شود.
 			$v = isset( $meta[ $oid ] ) ? $meta[ $oid ] : array();
 			if ( $is_wholesale ) {
+				if ( in_array( $operation, array( 'wholesale_set', 'wholesale_from_retail_percent' ), true ) ) {
+					return true;
+				}
 				$raw = isset( $v[ TCP_WHOLESALE_META ] ) ? $v[ TCP_WHOLESALE_META ] : '';
 				return '' !== $raw && (float) $raw > 0;
 			}

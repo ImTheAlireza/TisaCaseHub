@@ -1233,5 +1233,202 @@ if ( ! class_exists( 'TCP_Ajax' ) ) {
 			}
 			wp_send_json( $products );
 		}
+
+		/* -----------------------------------------------------------------
+		 * مدیریت کمپین‌ها (شروع و پایان کمپین)
+		 * --------------------------------------------------------------- */
+
+		private static function campaign_sku_matches( $sku, $sku_mode, $sku_prefix ) {
+			if ( 'none' === $sku_mode || '' === $sku_prefix ) {
+				return true;
+			}
+			$sku_str    = (string) $sku;
+			$starts     = 0 === stripos( $sku_str, $sku_prefix );
+			if ( 'exclude' === $sku_mode ) {
+				return ! $starts;
+			}
+			if ( 'include' === $sku_mode ) {
+				return $starts;
+			}
+			return true;
+		}
+
+		public static function ajax_campaign_preview() {
+			self::guard();
+			if ( ! TCP_Settings::wc_active() ) {
+				wp_send_json_error( array( 'message' => 'ووکامرس فعال نیست.' ) );
+			}
+
+			$mode            = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : 'end';
+			$campaign_cat_id = isset( $_POST['campaign_cat_id'] ) ? absint( $_POST['campaign_cat_id'] ) : 0;
+			$source_cat_ids  = isset( $_POST['source_cat_ids'] ) && is_array( $_POST['source_cat_ids'] ) ? array_filter( array_map( 'absint', wp_unslash( $_POST['source_cat_ids'] ) ) ) : array();
+			$include_children = ! empty( $_POST['include_children'] );
+			$sku_mode        = isset( $_POST['sku_mode'] ) ? sanitize_key( wp_unslash( $_POST['sku_mode'] ) ) : 'none';
+			$sku_prefix      = isset( $_POST['sku_prefix'] ) ? sanitize_text_field( wp_unslash( $_POST['sku_prefix'] ) ) : '';
+			$sku_prefix      = trim( $sku_prefix );
+
+			if ( ! in_array( $mode, array( 'start', 'end' ), true ) ) {
+				wp_send_json_error( array( 'message' => 'حالت کمپین نامعتبر است.' ) );
+			}
+			if ( $campaign_cat_id <= 0 ) {
+				wp_send_json_error( array( 'message' => 'لطفاً دسته‌بندی کمپین را انتخاب کن.' ) );
+			}
+
+			$query_term_ids = ( 'end' === $mode ) ? array( $campaign_cat_id ) : $source_cat_ids;
+			if ( empty( $query_term_ids ) ) {
+				wp_send_json_error( array( 'message' => 'لطفاً حداقل یک دسته‌بندی مبدا انتخاب کن.' ) );
+			}
+
+			$tax_query = array(
+				array(
+					'taxonomy'         => 'product_cat',
+					'field'            => 'term_id',
+					'terms'            => $query_term_ids,
+					'include_children' => ( 'start' === $mode ) ? $include_children : false,
+				),
+			);
+
+			$all_ids = get_posts(
+				array(
+					'post_type'      => 'product',
+					'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					'tax_query'      => $tax_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				)
+			);
+
+			$matched_ids = array();
+			$sample      = array();
+			foreach ( $all_ids as $pid ) {
+				$product = wc_get_product( $pid );
+				if ( ! $product ) {
+					continue;
+				}
+				$sku = $product->get_sku();
+				if ( ! self::campaign_sku_matches( $sku, $sku_mode, $sku_prefix ) ) {
+					continue;
+				}
+				$matched_ids[] = (int) $pid;
+				if ( count( $sample ) < 15 ) {
+					$sample[] = array(
+						'id'   => (int) $pid,
+						'name' => $product->get_name(),
+						'sku'  => $sku ? $sku : '—',
+						'type' => $product->get_type(),
+					);
+				}
+			}
+
+			wp_send_json_success(
+				array(
+					'total_in_cats'  => count( $all_ids ),
+					'total_affected' => count( $matched_ids ),
+					'total_excluded' => count( $all_ids ) - count( $matched_ids ),
+					'product_ids'    => $matched_ids,
+					'sample'         => $sample,
+				)
+			);
+		}
+
+		public static function ajax_campaign_run() {
+			self::guard();
+			if ( ! TCP_Settings::wc_active() ) {
+				wp_send_json_error( array( 'message' => 'ووکامرس فعال نیست.' ) );
+			}
+
+			$mode            = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : 'end';
+			$campaign_cat_id = isset( $_POST['campaign_cat_id'] ) ? absint( $_POST['campaign_cat_id'] ) : 0;
+			$product_ids     = isset( $_POST['product_ids'] ) && is_array( $_POST['product_ids'] ) ? array_filter( array_map( 'absint', wp_unslash( $_POST['product_ids'] ) ) ) : array();
+
+			$remove_cat      = ! empty( $_POST['remove_cat'] );
+			$clear_sale      = ! empty( $_POST['clear_sale'] );
+
+			$discount_type   = isset( $_POST['discount_type'] ) ? sanitize_key( wp_unslash( $_POST['discount_type'] ) ) : 'percent';
+			$discount_value  = isset( $_POST['discount_value'] ) ? (float) wp_unslash( $_POST['discount_value'] ) : 0;
+			$round_price     = ! empty( $_POST['round_price'] );
+
+			if ( empty( $product_ids ) || $campaign_cat_id <= 0 ) {
+				wp_send_json_error( array( 'message' => 'پارامترهای اجرا ناقص است.' ) );
+			}
+
+			$processed = 0;
+			$skipped   = 0;
+
+			foreach ( $product_ids as $pid ) {
+				$product = wc_get_product( $pid );
+				if ( ! $product ) {
+					$skipped++;
+					continue;
+				}
+
+				if ( 'end' === $mode ) {
+					if ( $remove_cat ) {
+						wp_remove_object_terms( $pid, $campaign_cat_id, 'product_cat' );
+					}
+					if ( $clear_sale ) {
+						if ( $product->is_type( 'variable' ) ) {
+							foreach ( $product->get_children() as $var_id ) {
+								$var = wc_get_product( $var_id );
+								if ( $var ) {
+									$var->set_sale_price( '' );
+									$var->save();
+								}
+							}
+							WC_Product_Variable::sync( $pid );
+						} else {
+							$product->set_sale_price( '' );
+							$product->save();
+						}
+						wc_delete_product_transients( $pid );
+					}
+					$processed++;
+				} elseif ( 'start' === $mode ) {
+					wp_set_object_terms( $pid, array( $campaign_cat_id ), 'product_cat', true );
+
+					if ( $discount_value > 0 ) {
+						$apply_discount = function ( $item ) use ( $discount_type, $discount_value, $round_price ) {
+							$regular = (float) $item->get_regular_price();
+							if ( $regular <= 0 ) {
+								return;
+							}
+							if ( 'percent' === $discount_type ) {
+								$sale = $regular * ( 1 - ( min( 99.9, $discount_value ) / 100 ) );
+							} else {
+								$sale = $regular - $discount_value;
+							}
+							if ( $round_price ) {
+								$sale = round( $sale );
+							}
+							if ( $sale > 0 && $sale < $regular ) {
+								$item->set_sale_price( (string) $sale );
+								$item->save();
+							}
+						};
+
+						if ( $product->is_type( 'variable' ) ) {
+							foreach ( $product->get_children() as $var_id ) {
+								$var = wc_get_product( $var_id );
+								if ( $var ) {
+									$apply_discount( $var );
+								}
+							}
+							WC_Product_Variable::sync( $pid );
+						} else {
+							$apply_discount( $product );
+						}
+						wc_delete_product_transients( $pid );
+					}
+					$processed++;
+				}
+			}
+
+			wp_send_json_success(
+				array(
+					'processed' => $processed,
+					'skipped'   => $skipped,
+				)
+			);
+		}
 	}
 }
